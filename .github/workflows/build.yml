@@ -100,6 +100,10 @@ on:
         required: false
         type: boolean
         default: false
+      mi14p_base_kabi:
+        required: false
+        type: string
+        default: "os4_157"
       enable_multi_comp:
         required: false
         type: boolean
@@ -155,6 +159,7 @@ jobs:
           echo "Droidspaces   : ${{ inputs.droidspaces }}"
           echo "NTSync        : ${{ inputs.droidspaces_ntsync }}"
           echo "修复小米14P闪屏: ${{ inputs.fix_mi14p_flicker }}"
+          echo "小米14P底包KABI: ${{ inputs.mi14p_base_kabi }}"
           echo "产物上传模式  : ${{ inputs.artifact_upload_mode }}"
           echo "Stock Config  : 自动检测 config/stock_defconfig"
           echo "========================================"
@@ -653,7 +658,8 @@ jobs:
             "${{ inputs.fix_mi14p_flicker }}" \
             "${{ inputs.kernel_version }}" \
             "$ACTUAL_SUBLEVEL" \
-            "${{ inputs.os_patch_level }}"
+            "${{ inputs.os_patch_level }}" \
+            "${{ inputs.mi14p_base_kabi }}"
 
       - name: 确定 KernelSU 分支
         id: ksu-branch

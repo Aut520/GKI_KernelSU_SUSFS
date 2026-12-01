@@ -154,6 +154,14 @@ on:
         required: false
         type: boolean
         default: false
+      mi14p_base_kabi:
+        description: "小米14Pro底包KABI模式 (os4_157=新OS4.0.2底包 / os3_138=旧OS3底包)"
+        required: false
+        type: choice
+        options:
+          - "os4_157"
+          - "os3_138"
+        default: "os4_157"
 
 jobs:
   resolve-version:
@@ -274,6 +282,7 @@ jobs:
       droidspaces_ntsync: ${{ inputs.droidspaces_ntsync || false }}
       artifact_upload_mode: ${{ inputs.artifact_upload_mode }}
       fix_mi14p_flicker: ${{ inputs.fix_mi14p_flicker || false }}
+      mi14p_base_kabi: ${{ inputs.mi14p_base_kabi || 'os4_157' }}
       enable_multi_comp: ${{ inputs.enable_multi_comp || false }}
       patch_multi_comp: ${{ inputs.patch_multi_comp || false }}
 
@@ -333,7 +342,7 @@ jobs:
           BBG_STR="${{ inputs.use_bbg && '支持' || '不支持' }}"
           NET_STR="${{ inputs.use_networking && '开启' || '未开启' }}"
           NOMOUNT_STR="${{ inputs.use_nomount && '开启' || '未开启' }}"
-          MI14P_STR="${{ inputs.fix_mi14p_flicker && '已启用' || '未启用' }}"
+          MI14P_STR="${{ inputs.fix_mi14p_flicker && format('已启用 ({0})', inputs.mi14p_base_kabi || 'os4_157') || '未启用' }}"
 
           if [[ "${{ inputs.use_kpm }}" == enabled* ]]; then
             KPM_STR="支持"

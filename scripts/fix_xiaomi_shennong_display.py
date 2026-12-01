@@ -2,13 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 小米 14 Pro (shennong, SM8650) 全系统驱动补全与屏幕闪烁修复脚本
-专用于 Android 14 6.1 高版本 (子版本 > 140，涵盖 6.1.141~6.1.182+ 全系列 LTS) GKI 内核与原厂基于 6.1.138 编译的 vendor 驱动模块协同问题：
+专用于 Android 14 6.1 高版本 (子版本 > 140，涵盖 6.1.157 及 6.1.182~6.1.193+ 全系列 LTS) GKI 内核与小米原厂 vendor 驱动模块协同问题：
 1. 修复 DPU 物理编码器提交等待时序 (dpu_encoder_phys_cmd_wait_for_commit_done)
 2. 放宽 DRM Atomic Modeset 克隆检查 (drm_atomic_check_valid_clones)
 3. 还原 DRM 图层尺寸对齐计算 (drm_format_info_plane_width/height)
 4. 恢复被 Google 删除的 pm_domain 与 cpufreq Vendor Hooks 声明、导出及实际调用点
 5. 修复 CPU Idle 定时器唤醒防护，防止 VSYNC 抖动与背光平滑插值微闪
-6. 还原 gki_defconfig 中 KABI task_struct 结构体配置
+6. 适配新底包 OS4.0.2 (6.1.157+) / 旧底包 OS3 (6.1.138) 双模式下的 KABI task_struct 结构体配置
 7. 自动修复 Linux 6.1.182+ LTS 内核 PM 休眠死锁缺陷 (complete -> complete_all，根除熄屏无法点亮与 AOD 失效)
 """
 
@@ -424,22 +424,45 @@ def fix_pm_sleep_completion(kernel_root):
     except Exception as e:
         log(f"[WARN] 修复 PM Sleep Completion 时发生异常: {e}")
 
-def fix_gki_defconfig(kernel_root):
+def fix_gki_defconfig(kernel_root, base_kabi_mode="os4_157"):
     defconfig = os.path.join(kernel_root, "arch/arm64/configs/gki_defconfig")
+    init_kconfig = os.path.join(kernel_root, "init/Kconfig")
     if not os.path.isfile(defconfig):
         return
 
+    mode = str(base_kabi_mode or "os4_157").strip().lower()
     try:
         with open(defconfig, "r", encoding="utf-8", errors="replace") as f:
             lines = f.readlines()
 
-        new_lines = [l for l in lines if not l.startswith("CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX=")]
-        if len(new_lines) != len(lines):
-            with open(defconfig, "w", encoding="utf-8") as f:
-                f.writelines(new_lines)
-            log("[OK] 已重置 CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX 为基线设置 (对齐出厂模块 KABI)")
+        if mode == "os3_138":
+            new_lines = [l for l in lines if not l.startswith("CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX=")]
+            if len(new_lines) != len(lines):
+                with open(defconfig, "w", encoding="utf-8") as f:
+                    f.writelines(new_lines)
+                log("[OK] 已重置 CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX (兼容旧 OS3 / 6.1.138 底包 KABI)")
+            else:
+                log("[INFO] gki_defconfig 中无需重置 task_struct 尺寸 (os3_138 模式)")
+            return
+
+        has_task_max = any(l.startswith("CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX=") for l in lines)
+        if has_task_max:
+            log("[OK] 保留 CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX 配置 (适配 OS4.0.2 / 6.1.157+ 新底包 KABI)")
+            return
+
+        supports_task_max = False
+        if os.path.isfile(init_kconfig):
+            with open(init_kconfig, "r", encoding="utf-8", errors="replace") as kf:
+                supports_task_max = "GKI_TASK_STRUCT_VENDOR_SIZE_MAX" in kf.read()
+
+        if supports_task_max:
+            with open(defconfig, "a", encoding="utf-8") as f:
+                if lines and not lines[-1].endswith("\n"):
+                    f.write("\n")
+                f.write("CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX=1024\n")
+            log("[OK] 已补全 CONFIG_GKI_TASK_STRUCT_VENDOR_SIZE_MAX=1024 (适配 OS4.0.2 / 6.1.157+ 新底包 KABI)")
         else:
-            log("[INFO] gki_defconfig 中无需重置 task_struct 尺寸")
+            log("[INFO] 当前源码未定义 GKI_TASK_STRUCT_VENDOR_SIZE_MAX，跳过补全")
     except Exception as e:
         log(f"[WARN] 调整 gki_defconfig 时发生异常: {e}")
 
@@ -449,13 +472,14 @@ def main():
     kernel_version = sys.argv[3] if len(sys.argv) > 3 else ""
     sub_level = sys.argv[4] if len(sys.argv) > 4 else ""
     os_patch_level = sys.argv[5] if len(sys.argv) > 5 else ""
+    base_kabi_mode = sys.argv[6] if len(sys.argv) > 6 and sys.argv[6].strip() else "os4_157"
 
     is_enabled = str(raw_enabled).strip().lower() in ("true", "1", "yes", "on")
 
     log("=================================================================")
     log("检查小米 14 Pro 驱动补全与屏幕闪烁修复配置 (版本规则: 6.1 > 140 直接放行)...")
     log(f"用户勾选状态: {is_enabled}")
-    log(f"当前构建参数: 版本={kernel_version}, 子版本号={sub_level}, 补丁级别={os_patch_level}")
+    log(f"当前构建参数: 版本={kernel_version}, 子版本号={sub_level}, 补丁级别={os_patch_level}, 底包KABI模式={base_kabi_mode}")
     log(f"源码目标路径: {kernel_root}")
     log("=================================================================")
 
@@ -512,7 +536,7 @@ def main():
     fix_cpufreq_vendor_hooks(kernel_root)
     fix_cpu_idle_tick(kernel_root)
     fix_pm_sleep_completion(kernel_root)
-    fix_gki_defconfig(kernel_root)
+    fix_gki_defconfig(kernel_root, base_kabi_mode)
 
     log(f"[DONE] 小米 14 Pro ({target_version_str}) 驱动补全与屏幕闪烁修复全部处理完成！")
 
